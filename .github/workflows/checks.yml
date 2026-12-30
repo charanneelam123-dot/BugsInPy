@@ -1,0 +1,27 @@
+name: benchmark integrity checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Bash syntax without running benchmark code
+        run: |
+          for script in framework/bin/bugsinpy-*; do bash -n "$script"; done
+      - name: Validate bug records and test runner pairs
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          cases = {p.parent for p in Path("projects").glob("*/bugs/*/bug.info")}
+          runners = {p.parent for p in Path("projects").glob("*/bugs/*/run_test.sh")}
+          assert cases and cases == runners, cases ^ runners
+          for case in cases:
+              info = (case / "bug.info").read_text()
+              for field in ("buggy_commit_id", "fixed_commit_id", "python_version"):
+                  assert field in info, (case, field)
+              assert (case / "run_test.sh").read_bytes().strip(), case
+          print(f"Checked {len(cases)} benchmark records")
+          PY
